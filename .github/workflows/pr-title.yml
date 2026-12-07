@@ -1,0 +1,27 @@
+name: PR title
+
+# O título do PR vira a mensagem do merge na main, então segue o mesmo padrão
+# dos commits (Conventional Commits). Ver CONTRIBUTING.md.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  conventional-title:
+    runs-on: ubuntu-latest
+    steps:
+      # O título chega por variável de ambiente, e não direto no script, para que
+      # um título malicioso não seja executado como comando.
+      - name: Check title format
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|test|refactor|build|ci|docs|chore|perf|revert)(\([a-z0-9-]+\))?!?: .+'
+          if printf '%s' "$TITLE" | grep -Eq "$pattern"; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::Título fora do padrão 'tipo: descrição' (ver CONTRIBUTING.md): $TITLE"
+            exit 1
+          fi

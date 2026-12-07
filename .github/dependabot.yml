@@ -1,0 +1,30 @@
+# Abre PRs semanais quando sai uma versão nova das dependências. Cada PR passa
+# pelo mesmo CI de qualquer mudança antes de entrar na main.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+    labels: ["dependencies", "area: security"]
+    commit-message:
+      prefix: build
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+    labels: ["dependencies", "area: infra"]
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: ["dependencies", "area: ci-cd"]
+    commit-message:
+      prefix: ci
