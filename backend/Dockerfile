@@ -1,6 +1,6 @@
 # Estágio de build: instala as dependências em um venv. Nada além do venv
 # passa para a imagem final.
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /build
 COPY requirements.txt .
@@ -9,7 +9,7 @@ RUN python -m venv --without-pip /opt/venv \
 
 
 # Estágio final: é a imagem que vai para produção.
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
