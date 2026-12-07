@@ -1,12 +1,13 @@
 import pytest
 
 
-def test_index_serves_registration_page(client):
+def test_index_serves_the_web_interface(client):
     response = client.get("/")
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert 'id="register-form"' in response.text
+    for element in ('id="register-form"', 'id="login-form"', 'id="vault-view"', 'id="credential-form"'):
+        assert element in response.text
 
 
 def test_index_only_allows_own_resources(client):
@@ -24,3 +25,10 @@ def test_static_files_are_served(client, path):
 
 def test_api_documentation_keeps_working(client):
     assert client.get("/docs").status_code == 200
+
+
+def test_page_has_no_inline_scripts(client):
+    # A CSP bloqueia scripts embutidos: todo JavaScript precisa vir de app.js.
+    page = client.get("/").text
+    assert "<script>" not in page
+    assert " on" + "click=" not in page
