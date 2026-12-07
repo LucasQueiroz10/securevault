@@ -30,11 +30,21 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 | CI | GitHub Actions | Em uso |
 | CD | GitHub Actions, com publicação no GitHub Container Registry (GHCR) e deploy em ambiente simulado | Em uso |
 | Segredos do pipeline | GitHub Secrets (environment `homologacao`) | Em uso |
+| Atualização de dependências | Dependabot | Em uso |
+| Organização do trabalho | GitHub Issues, Milestones e Projects | Em uso |
 
 ## Estrutura do repositório
 
 ```text
 .github/workflows/ci.yml   Pipeline de integração contínua
+.github/workflows/pr-title.yml   Recusa PRs com título fora do padrão de commits
+.github/ISSUE_TEMPLATE/    Modelos de issue (funcionalidade, defeito, DevOps)
+.github/pull_request_template.md   Modelo de PR com o checklist de revisão
+.github/dependabot.yml     Atualização semanal de dependências
+.github/CODEOWNERS         Responsável por revisar cada parte
+CONTRIBUTING.md            Fluxo de trabalho, branches, commits e labels
+SECURITY.md                Como reportar vulnerabilidades
+scripts/github-setup.sh    Cria labels, milestones, issues e o Project board
 .github/workflows/cd.yml   Pipeline de entrega: publica, implanta e cria a release
 .github/workflows/rollback-drill.yml   Exercício de rollback, iniciado à mão
 docs/rollback.md           Procedimento de rollback e evidências da simulação
@@ -307,6 +317,28 @@ A `main` é protegida por um ruleset do GitHub:
 - Os checks `test` e `docker` precisam passar antes do merge.
 - A branch não pode ser apagada nem ter o histórico reescrito.
 
+## Organização do trabalho
+
+O fluxo completo, do surgimento de uma tarefa até a release, está no [CONTRIBUTING.md](CONTRIBUTING.md). Em resumo:
+
+- **Trunk-based:** a `main` é o tronco, e cada mudança vem de uma branch curta (`tipo/descricao`).
+- **Issues:** toda tarefa é uma issue, criada a partir de um modelo, com labels de tipo, papel e área.
+- **Milestones:** um por entrega da disciplina (A1, A2 e A3), com a data de entrega.
+- **Project board:** quadro Kanban com as issues de todas as fases.
+- **Pull requests:** o título segue o padrão de commits, verificado pelo workflow `PR title`, e a descrição fecha a issue com `Closes #N`. O checklist do modelo de PR cumpre o papel de Qualidade na revisão.
+- **Dependabot:** abre PRs semanais com atualizações de pacotes Python, da imagem base e das actions.
+- **Vulnerabilidades:** são reportadas em privado, como descrito no [SECURITY.md](SECURITY.md).
+
+As tarefas da A1 e da A2 foram feitas antes de o repositório usar issues. Elas aparecem como issues fechadas com a label `retroactive`, que apontam para os commits e PRs que entregaram cada uma.
+
+Labels, milestones, issues e o board são criados pelo [scripts/github-setup.sh](scripts/github-setup.sh), que pode ser executado de novo sem duplicar nada:
+
+```bash
+gh auth login
+gh auth refresh -s project
+bash scripts/github-setup.sh
+```
+
 ## Limitações conhecidas
 
 - Os testes automatizados rodam em SQLite. No PostgreSQL, o pipeline verifica as migrações e o fluxo do smoke test, mas não toda a suíte.
@@ -334,4 +366,5 @@ A `main` é protegida por um ruleset do GitHub:
 | A2 | Versionamento semântico | Concluída |
 | A2 | Simulação documentada de rollback | Concluída |
 | Geral | Interface para interação (web, com previsão de troca por desktop) | Em uso |
+| A3 | Organização do repositório no GitHub | Concluída |
 | A3 | DevSecOps, observabilidade e demonstração | Pendente |

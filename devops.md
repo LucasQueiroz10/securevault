@@ -274,6 +274,36 @@ No desenvolvimento baseado em tronco (*trunk-based*), as mudanças ficam pouco t
 
 **No projeto:** o ruleset `main`, descrito no [README](README.md).
 
+### Rastreabilidade: da issue à release
+
+Cada mudança deveria responder a três perguntas: por que foi feita, o que mudou e quando chegou à produção. A issue registra o motivo, o pull request registra a mudança e o resultado do CI, e a tag registra a release. O `Closes #N` liga a issue ao PR, e a issue fecha sozinha no merge. Assim, quem chega ao projeto consegue partir de uma versão publicada e voltar até a decisão que a originou.
+
+**No projeto:** os modelos em [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE) e o [modelo de PR](.github/pull_request_template.md).
+
+### Commits padronizados verificados pela máquina
+
+O padrão Conventional Commits (`tipo: descrição`) deixa o histórico fácil de ler e indica que tipo de versão gerar: um `feat` pede uma minor, e um `fix`, uma patch. Como o título do PR vira a mensagem do merge na `main`, verificar o título já mantém o tronco padronizado. Como na proteção da `main`, essa regra é verificada por um workflow em vez de depender de disciplina.
+
+**No projeto:** o [pr-title.yml](.github/workflows/pr-title.yml) e as regras do [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Organização do repositório como código
+
+Criar labels, milestones e issues pela interface do GitHub não deixa registro de como a organização foi montada, nem permite repeti-la. Um script idempotente faz isso de forma reprodutível: pode rodar de novo sem duplicar nada, e qualquer mudança na organização passa por pull request, como o resto do código. É o mesmo princípio da Infraestrutura como Código aplicado à gestão do projeto.
+
+**No projeto:** o [scripts/github-setup.sh](scripts/github-setup.sh).
+
+### Papéis em um projeto individual
+
+Em um projeto com uma pessoa só, a separação entre Desenvolvimento, Qualidade e Operações não pode depender de pessoas diferentes. Por isso, ela é feita com etapas e ferramentas: as labels `role:` mostram qual papel cada tarefa exerce, o checklist do PR é a revisão de Qualidade, e o pipeline faz a verificação independente que um colega faria.
+
+**No projeto:** as labels descritas no [CONTRIBUTING.md](CONTRIBUTING.md) e o checklist do [modelo de PR](.github/pull_request_template.md).
+
+### Dependências atualizadas automaticamente
+
+Uma vulnerabilidade nova pode aparecer em uma dependência que não mudou. O Dependabot abre um PR com a versão corrigida, e o PR passa pelo mesmo CI que qualquer mudança. Assim, atualizar vira rotina, e não um esforço grande feito raramente. As atualizações de pacotes Python são agrupadas em um único PR por semana, para não encher a fila.
+
+**No projeto:** o [dependabot.yml](.github/dependabot.yml).
+
 ## Interface na esteira de entrega
 
 ### Interface como cliente da API
