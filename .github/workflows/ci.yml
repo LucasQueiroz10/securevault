@@ -73,9 +73,18 @@ jobs:
       # uma versão anterior à interface falharia nesta verificação.
       - name: Check web interface
         run: |
-          curl -fsS http://127.0.0.1:8000/ | grep 'id="register-form"' > /dev/null
+          page="$(curl -fsS http://127.0.0.1:8000/)"
+          grep -q 'id="register-form"' <<< "$page"
+          grep -q 'id="login-form"' <<< "$page"
+          grep -q 'id="vault-view"' <<< "$page"
           curl -fsS -o /dev/null http://127.0.0.1:8000/static/app.js
           curl -fsS -o /dev/null http://127.0.0.1:8000/static/style.css
+
+      # Fluxo completo do cofre no PostgreSQL, incluindo a prova de que a senha
+      # fica cifrada no banco. Pelo mesmo motivo da checagem acima, fica fora do
+      # smoke test.
+      - name: Vault end-to-end test
+        run: bash scripts/vault-e2e.sh
 
       - name: Show logs on failure
         if: failure()
