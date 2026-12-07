@@ -1,0 +1,36 @@
+name: Funcionalidade
+description: Uma nova capacidade do sistema ou do pipeline.
+title: "feat: "
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objetivo
+      description: O que deve passar a ser possível e por quê.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critérios de aceite
+      description: Condições verificáveis para considerar a issue concluída.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Papel responsável
+      options:
+        - Desenvolvimento
+        - Qualidade
+        - Operações/Infraestrutura
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Observações
+      description: Riscos, dependências ou links úteis.

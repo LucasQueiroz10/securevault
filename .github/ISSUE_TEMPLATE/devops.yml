@@ -1,0 +1,35 @@
+name: Tarefa de DevOps
+description: Pipeline, infraestrutura, segurança, observabilidade ou documentação.
+labels: ["type: devops"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objetivo
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - CI/CD
+        - Infraestrutura
+        - Segurança
+        - Observabilidade
+        - Documentação
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critérios de aceite
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidência esperada
+      description: Como provar que funcionou (execução do pipeline, print do dashboard, log).
