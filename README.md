@@ -1,6 +1,6 @@
 # SecureVault
 
-Cofre de senhas com API e interface web, desenvolvido como projeto de aprendizado prático de desenvolvimento de software e DevOps. Está prevista uma interface desktop para substituir a web.
+Cofre de senhas com API e interface web. Cada credencial é cifrada com AES-256-GCM, usando uma chave derivada da senha mestra do usuário. Foi desenvolvido como projeto de aprendizado prático de desenvolvimento de software e DevOps. Está prevista uma interface desktop para substituir a web.
 
 ## Projeto individual
 
@@ -16,13 +16,14 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 
 | Camada | Tecnologia | Situação |
 |---|---|---|
-| Interface web | HTML, CSS e JavaScript, sem framework, servidos pela API | Em uso, com o cadastro de usuários |
+| Interface web | HTML, CSS e JavaScript, sem framework, servidos pela API | Em uso |
 | Interface desktop | Python + PySide6 | Planejada, para substituir a interface web |
 | Backend | Python 3.12 + FastAPI + Uvicorn | Em desenvolvimento |
 | Banco de dados | PostgreSQL 17 | Em uso no Docker Compose; o desenvolvimento sem Docker pode usar SQLite |
 | Acesso ao banco | SQLAlchemy + psycopg | Em uso |
 | Migrações | Alembic | Em uso |
-| Hash de senhas | Argon2 (`argon2-cffi`) | Em uso |
+| Hash de senhas e derivação da chave | Argon2id (`argon2-cffi`) | Em uso |
+| Criptografia das credenciais | AES-256-GCM (`cryptography`) | Em uso |
 | Testes | pytest + httpx | Em uso |
 | Contêiner | Docker (imagem multi-stage) | Em uso |
 | Orquestração local | Docker Compose | Em uso |
@@ -53,9 +54,12 @@ docker-compose.yml         Sobe a API, as migrações e o PostgreSQL
 scripts/deploy.sh          Implanta uma versão publicada e roda o smoke test
 scripts/rollback-drill.sh  Simula uma versão com defeito e o rollback
 scripts/smoke-test.sh      Verifica a API, a versão no ar e a gravação no banco
+scripts/vault-e2e.sh       Testa o fluxo completo do cofre e confere que o banco só guarda dados cifrados
 devops.md                  Práticas de DevOps usadas no projeto
 backend/
   app/                     Código da API (rotas, serviços, repositórios, modelos)
+  app/core/security.py     Hash de senhas, derivação da chave e criptografia
+  app/core/sessions.py     Sessões de login e bloqueio por tentativas
   app/static/              Interface web (HTML, CSS e JavaScript)
   migrations/              Histórico de alterações do banco (Alembic)
   tests/                   Testes automatizados
@@ -156,24 +160,78 @@ Sem as variáveis obrigatórias, o Compose para com um erro antes de iniciar qua
 
 Sem essa variável, a aplicação não inicia. Para PostgreSQL, a URL precisa indicar o driver: `postgresql+psycopg://usuario:senha@host:5432/banco`.
 
+### Opcionais (com valor padrão)
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `SESSION_TTL_MINUTES` | `30` | Duração de uma sessão de login |
+| `LOGIN_MAX_ATTEMPTS` | `5` | Senhas erradas seguidas antes de bloquear o login do usuário |
+| `LOGIN_LOCKOUT_SECONDS` | `300` | Duração do bloqueio |
+
 ## API
+
+A documentação interativa fica em `/docs` (Swagger UI). As rotas marcadas com 🔒 exigem o cabeçalho `Authorization: Bearer <token>`, com o token recebido no login.
 
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health` | Informa se o processo da API está respondendo e qual versão está rodando. Não verifica o banco |
 | `POST` | `/auth/register` | Cadastra um usuário |
-| `GET` | `/docs` | Documentação interativa da API (Swagger UI) |
+| `POST` | `/auth/login` | Confere a senha, abre o cofre e devolve o token da sessão |
+| `POST` | `/auth/logout` 🔒 | Encerra a sessão e descarta a chave do cofre |
+| `GET` | `/auth/me` 🔒 | Usuário da sessão |
+| `GET` `POST` | `/categories` 🔒 | Lista ou cria categorias |
+| `PUT` `DELETE` | `/categories/{id}` 🔒 | Renomeia ou exclui uma categoria. As credenciais dela ficam sem categoria |
+| `GET` | `/credentials` 🔒 | Lista as credenciais (só título e categoria). Aceita `q` (busca no título) e `category_id` |
+| `POST` | `/credentials` 🔒 | Cria uma credencial |
+| `GET` `PUT` `DELETE` | `/credentials/{id}` 🔒 | Abre (decifra), altera ou exclui uma credencial |
+| `POST` | `/credentials/{id}/copied` 🔒 | Registra no histórico que a senha foi copiada |
+| `GET` | `/audit` 🔒 | Histórico de ações do usuário, do mais recente ao mais antigo (`limit` de 1 a 200) |
 
-## Interface web
+Credenciais e categorias de outro usuário respondem `404`, como se não existissem. As respostas das rotas privadas levam `Cache-Control: no-store`, para que o navegador não guarde senhas em cache.
 
-A página em <http://127.0.0.1:8000/> permite criar uma conta e mostra se a API está no ar e qual versão está rodando. Ela é a interface atual do projeto, e o login e o cofre ainda não estão disponíveis.
+## Segurança do cofre
+
+```mermaid
+flowchart LR
+    P[Senha mestra] -->|Argon2id + hash salt| H[(password_hash)]
+    P -->|Argon2id + encryption_salt| K[Chave AES-256]
+    K -.->|só na memória, enquanto a sessão existe| S[Sessão]
+    S -->|AES-256-GCM| C[(encrypted_data + nonce)]
+```
 
 | Decisão | Motivo |
 |---|---|
-| A página só usa as rotas públicas da API | Não há regra de negócio na interface, então a futura interface desktop poderá usar os mesmos endpoints |
+| A chave do cofre é derivada da senha mestra no login (Argon2id) e nunca é gravada | Quem tem acesso só ao banco, ou a um backup dele, não consegue abrir as credenciais |
+| Salts diferentes para o hash de login e para a chave | O hash guardado no banco não serve para chegar à chave |
+| AES-256-GCM com um nonce novo a cada gravação | Cifra e autentica: um dado alterado no banco é detectado ao abrir |
+| Id do usuário e da credencial como dado associado do GCM | Um dado cifrado copiado para outra linha ou outro usuário não abre |
+| Token aleatório que aponta para uma sessão na memória, com validade de 30 minutos | O token não carrega a chave. Logout, expiração ou reinício da API descartam a chave |
+| Mesma resposta e mesmo tempo para usuário inexistente e senha errada | Não revela quais nomes de usuário existem |
+| Bloqueio do login após 5 senhas erradas seguidas, por 5 minutos | Dificulta descobrir a senha por tentativa e erro |
+| Título da credencial em texto puro | Permite listar e buscar sem decifrar cada item. Por isso, a interface avisa que dados sensíveis vão nos outros campos |
+| Histórico de ações (`audit_logs`) | Mostra ao usuário quem abriu, copiou ou alterou cada credencial, e as tentativas de login com senha errada |
+
+A senha mestra não pode ser recuperada. Sem ela, o cofre não abre, nem para quem administra o servidor.
+
+## Interface web
+
+A página em <http://127.0.0.1:8000/> é o cliente do cofre:
+
+- **Entrar e criar conta.** Depois do cadastro, o login acontece automaticamente.
+- **Cofre.** Lista com busca pelo título e filtro por categoria. Criar, abrir, editar e excluir credenciais.
+- **Senhas.** Mostrar e ocultar, copiar (a área de transferência é limpa após 30 segundos, quando o navegador permite) e gerar uma senha aleatória de 20 caracteres com o gerador criptográfico do navegador.
+- **Categorias.** Criar, renomear e excluir.
+- **Histórico.** As 100 ações mais recentes, incluindo tentativas de login com senha errada.
+- **Status da API.** Indica se a API está no ar e qual versão está rodando.
+
+| Decisão | Motivo |
+|---|---|
+| A página só usa a API pública | Não há regra de negócio na interface, então a futura interface desktop poderá usar os mesmos endpoints |
 | Servida pela própria API, na mesma imagem | Passa pelos mesmos testes, deploy e rollback, sem um serviço a mais para operar |
-| Sem framework e sem dependências novas | Uma tela de cadastro não justifica um processo de build separado |
-| Sem scripts de terceiros, com `Content-Security-Policy` | A página só carrega arquivos da própria API, o que reduz o risco em uma tela que recebe senhas |
+| Sem framework e sem dependências novas | Evita um processo de build separado e dependências de terceiros em uma tela que recebe senhas |
+| Sem scripts de terceiros, com `Content-Security-Policy` | A página só carrega arquivos da própria API, e um script injetado não é executado |
+| Dados da API entram na página só como texto (`textContent`) | Um título com HTML ou `<script>` aparece como texto e não é interpretado |
+| Token no `sessionStorage` | Fica só na aba aberta e some ao fechá-la |
 
 O Swagger em `/docs` carrega seus arquivos de uma CDN, então essa regra de segurança vale apenas para a página principal.
 
@@ -185,8 +243,8 @@ O Swagger em `/docs` carrega seus arquivos de uma CDN, então essa regra de segu
 |---|---|
 | `users` | Usuários, com o hash da senha e o salt usado para derivar a chave de criptografia |
 | `categories` | Categorias de credenciais de cada usuário |
-| `credentials` | Credenciais de cada usuário, com os dados criptografados |
-| `audit_logs` | Registro das ações sobre as credenciais |
+| `credentials` | Credenciais de cada usuário. O título fica em texto puro; usuário, senha, endereço e notas ficam cifrados em `encrypted_data` |
+| `audit_logs` | Histórico de ações: login, tentativas com senha errada e ações sobre as credenciais. Guarda o título, para continuar legível depois que a credencial é excluída |
 
 ### Migrações
 
@@ -237,7 +295,8 @@ O pipeline roda a cada push e pull request para a `main`:
    3. Confere se as migrações correspondem aos modelos (`alembic check`).
    4. Executa o `scripts/smoke-test.sh`.
    5. Confere se a interface web e seus arquivos são servidos pela imagem.
-   6. Em caso de falha, mostra os logs dos serviços.
+   6. Executa o `scripts/vault-e2e.sh`: cadastro, login, categoria, credencial, histórico e logout no PostgreSQL. O teste também lê o banco com `pg_dump` e falha se a senha aparecer em texto puro.
+   7. Em caso de falha, mostra os logs dos serviços.
 
 ## Pipeline de CD
 
@@ -348,7 +407,10 @@ bash scripts/github-setup.sh
 - O ambiente de homologação é simulado e temporário, então não há um servidor permanente. Os dados de cada deploy são descartados com o runner.
 - O smoke test cria um usuário descartável a cada execução. Em um ambiente permanente, esses usuários se acumulariam.
 - O rollback é iniciado por uma pessoa, e a API fica fora do ar durante a troca de versão.
-- A interface web só faz o cadastro. Ainda não há login, nem como guardar credenciais.
+- As sessões ficam na memória da API. Por isso, reiniciar a API ou fazer um deploy exige um novo login, e a API não pode rodar com mais de uma réplica sem um armazenamento de sessões compartilhado.
+- A senha mestra não pode ser trocada: isso exigiria decifrar e cifrar de novo todas as credenciais do usuário.
+- O título das credenciais não é cifrado, para permitir a busca.
+- O bloqueio de login fica na memória e vale por nome de usuário. Não há limite por endereço IP.
 - A API não usa HTTPS, por isso fica publicada apenas em `127.0.0.1`. Um ambiente público precisaria de HTTPS antes de receber senhas.
 - O cadastro não tem limite de tentativas, o que seria necessário em um ambiente público.
 - Voltar a imagem não desfaz migrações do banco. Veja os cuidados em [docs/rollback.md](docs/rollback.md).
@@ -367,4 +429,5 @@ bash scripts/github-setup.sh
 | A2 | Simulação documentada de rollback | Concluída |
 | Geral | Interface para interação (web, com previsão de troca por desktop) | Em uso |
 | A3 | Organização do repositório no GitHub | Concluída |
+| A3 | Sistema completo: login, cofre cifrado, categorias e histórico | Concluída |
 | A3 | DevSecOps, observabilidade e demonstração | Pendente |
