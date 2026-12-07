@@ -1,0 +1,34 @@
+name: Defeito
+description: Algo que não funciona como deveria.
+title: "fix: "
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que era esperado
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      value: |
+        1.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão
+      description: O valor de "version" em /health, ou o commit.
+  - type: markdown
+    attributes:
+      value: |
+        Não cole senhas, tokens nem o conteúdo de arquivos `.env`. Para vulnerabilidades, siga o [SECURITY.md](https://github.com/LucasQueiroz10/securevault/blob/main/SECURITY.md).

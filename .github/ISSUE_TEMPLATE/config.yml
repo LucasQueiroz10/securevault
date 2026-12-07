@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar uma vulnerabilidade
+    url: https://github.com/LucasQueiroz10/securevault/security/advisories/new
+    about: Vulnerabilidades são reportadas em privado, nunca em uma issue pública.
