@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import auth
+from app.api.routes import audit, auth, categories, credentials
 from app.core.config import settings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -17,8 +17,24 @@ WEB_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
+PRIVATE_PREFIXES = ("/auth", "/credentials", "/categories", "/audit")
+
 app = FastAPI(title="SecureVault API", version=settings.app_version)
 app.include_router(auth.router)
+app.include_router(categories.router)
+app.include_router(credentials.router)
+app.include_router(audit.router)
+
+
+# Respostas da API podem conter senhas: o navegador e proxies não devem guardá-las.
+@app.middleware("http")
+async def no_store_for_vault(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(PRIVATE_PREFIXES):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

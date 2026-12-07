@@ -28,7 +28,7 @@ O Docker reaproveita cada passo do build até encontrar o primeiro que mudou, e 
 
 Cada pacote na imagem representa mais peso e mais uma possível vulnerabilidade. Ferramentas de teste não têm utilidade em produção, então ficam de fora. Isso também reduz o que os scans de segurança precisam analisar.
 
-**No projeto:** o [requirements.txt](backend/requirements.txt) tem os 21 pacotes de produção, e o [requirements-dev.txt](backend/requirements-dev.txt) acrescenta os de teste.
+**No projeto:** o [requirements.txt](backend/requirements.txt) tem apenas os pacotes de produção, e o [requirements-dev.txt](backend/requirements-dev.txt) acrescenta os de teste.
 
 ### Menor privilégio
 
@@ -323,3 +323,35 @@ O smoke test roda depois de qualquer deploy, inclusive quando se volta para uma 
 A *Content-Security-Policy* (CSP) diz ao navegador de onde a página pode carregar recursos. Com `default-src 'self'`, um script injetado de outro site não é executado, o que importa em uma tela que recebe senhas. Isso exige manter o JavaScript e o CSS em arquivos próprios, e é uma das razões para a página não usar scripts de terceiros.
 
 **No projeto:** a constante `WEB_HEADERS` em [main.py](backend/app/main.py).
+
+## Segurança da aplicação e qualidade
+
+### Segurança desde o projeto (*security by design*)
+
+Algumas proteções não podem ser acrescentadas depois por uma ferramenta do pipeline, porque dependem de como os dados são guardados. Em um cofre de senhas, a decisão mais importante é que o servidor não precise conhecer a senha mestra para guardar os dados, e que o banco sozinho não sirva para abri-los. Um vazamento do banco ou de um backup expõe apenas dados cifrados.
+
+**No projeto:** a chave é derivada da senha com Argon2id no login e fica só na memória da sessão. As credenciais são cifradas com AES-256-GCM, em [security.py](backend/app/core/security.py) e [sessions.py](backend/app/core/sessions.py).
+
+### Defesa em profundidade
+
+Nenhuma proteção sozinha é suficiente, então elas são combinadas em camadas: o dono de cada registro é conferido em toda consulta, o GCM detecta um dado alterado no banco, a CSP bloqueia scripts injetados, a interface trata tudo o que vem da API como texto, e as respostas com senhas não ficam em cache. Se uma camada falhar, as outras continuam protegendo.
+
+**No projeto:** os repositórios em [backend/app/repositories](backend/app/repositories) filtram tudo pelo usuário, e a tabela "Segurança do cofre" do [README](README.md) resume as camadas.
+
+### Testes que provam a propriedade de segurança
+
+Testar que "a criptografia funciona" não basta: o que importa é que a senha não fique legível no banco. Por isso, o teste ponta a ponta lê o banco de verdade com `pg_dump` e falha se encontrar a senha em texto puro. O título, que é guardado em texto puro de propósito, serve de controle: se ele não aparece, o dump falhou, e o teste não pode passar por engano.
+
+**No projeto:** o [scripts/vault-e2e.sh](scripts/vault-e2e.sh), executado no job `docker` do [ci.yml](.github/workflows/ci.yml), e os testes de isolamento entre usuários em [backend/tests](backend/tests).
+
+### Pirâmide de testes
+
+Os testes unitários e de API (pytest com SQLite) são rápidos e cobrem a maior parte das regras: criptografia, sessões, bloqueio de login, permissões e histórico. Os testes contra a stack completa (smoke test e teste ponta a ponta com PostgreSQL) são mais lentos e poucos, e verificam o que só aparece no ambiente real, como migrações, a imagem Docker e o banco de verdade.
+
+**No projeto:** o job `test` roda a base da pirâmide, e o job `docker` roda o topo.
+
+### Auditoria como fonte de observabilidade
+
+O histórico de ações serve ao usuário, que vê quem abriu ou copiou cada senha, e também à operação: tentativas de login com senha errada ficam registradas e podem ser contadas. O bloqueio após tentativas seguidas reduz o risco, e o registro torna o ataque visível.
+
+**No projeto:** a tabela `audit_logs` e a rota `/audit`.

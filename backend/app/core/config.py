@@ -11,6 +11,15 @@ class Settings(BaseSettings):
     # Gravada na imagem durante a release. "dev" indica um build local.
     app_version: str = "dev"
 
+    # Tempo de vida de uma sessão de login. Curto de propósito: enquanto a
+    # sessão existe, a chave que abre o cofre fica na memória do servidor.
+    session_ttl_minutes: int = 30
+
+    # Proteção contra tentativa e erro de senhas: depois de N falhas seguidas,
+    # o login daquele usuário fica bloqueado por alguns segundos.
+    login_max_attempts: int = 5
+    login_lockout_seconds: int = 300
+
     model_config = SettingsConfigDict(
         env_file=".env",
         # utf-8-sig aceita o arquivo com ou sem BOM (o Out-File -Encoding utf8

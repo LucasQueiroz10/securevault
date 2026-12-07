@@ -41,7 +41,9 @@ Se a versão com falha incluiu uma migração, há dois caminhos antes de implan
 
 Para reduzir esse risco, as migrações devem ser compatíveis com a versão anterior sempre que possível: primeiro adicionar colunas e tabelas, e só remover o que ficou sem uso em uma release posterior.
 
-As versões publicadas até agora compartilham a mesma migração inicial, então voltar entre elas não exige alterar o banco.
+As versões até a 0.2.0 compartilham a mesma migração inicial, então voltar entre elas não exige alterar o banco.
+
+A versão com o cofre adiciona a migração `0002`, que só acrescenta uma coluna, índices e restrições. Para voltar dela para a 0.2.0, primeiro desfaça a migração com a imagem nova (`alembic downgrade 0001`) e depois implante a versão anterior. O downgrade apaga apenas a coluna `credential_title` do histórico. As credenciais continuam no banco, mas a 0.2.0 não tem como abri-las.
 
 ## Simulação
 
