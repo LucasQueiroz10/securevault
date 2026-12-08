@@ -14,7 +14,8 @@ class AuditAction(str, enum.Enum):
     VIEWED = "viewed"
     UPDATED = "updated"
     DELETED = "deleted"
-    PASSWORD_COPIED = "password_copied"
+    # O Bandit confunde este nome de ação com uma senha escrita no código (B105).
+    PASSWORD_COPIED = "password_copied"  # nosec B105
     LOGIN = "login"
     LOGIN_FAILED = "login_failed"
 
