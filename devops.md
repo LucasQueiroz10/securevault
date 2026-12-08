@@ -355,3 +355,45 @@ Os testes unitários e de API (pytest com SQLite) são rápidos e cobrem a maior
 O histórico de ações serve ao usuário, que vê quem abriu ou copiou cada senha, e também à operação: tentativas de login com senha errada ficam registradas e podem ser contadas. O bloqueio após tentativas seguidas reduz o risco, e o registro torna o ataque visível.
 
 **No projeto:** a tabela `audit_logs` e a rota `/audit`.
+
+## DevSecOps
+
+### Shift left: segurança no início do ciclo
+
+Quanto mais tarde um problema de segurança é encontrado, mais caro ele fica: em produção, pode já ter sido explorado. Por isso, as análises rodam em todo pull request, junto com os testes, e uma vulnerabilidade bloqueia o merge da mesma forma que um teste quebrado. A segurança deixa de ser uma revisão no fim do projeto e vira parte do fluxo normal.
+
+**No projeto:** o [security.yml](.github/workflows/security.yml), com os checks exigidos pelo ruleset da `main`.
+
+### Uma análise para cada camada
+
+Cada ferramenta enxerga uma parte do sistema. O SAST lê o código que escrevemos, mas não vê as bibliotecas. A análise de dependências vê as bibliotecas, mas não o sistema operacional da imagem. O scan da imagem vê os pacotes do sistema, e a busca de segredos vê o histórico do Git, que nenhuma outra ferramenta olha. Juntas, elas cobrem o código, as dependências, a imagem, a configuração e o histórico.
+
+**No projeto:** os jobs `sast`, `codeql`, `secrets`, `dependencies` e `container`, descritos no [README](README.md#pipeline-devsecops).
+
+### Gate de segurança com critério explícito
+
+Um gate que bloqueia tudo acaba sendo desligado. Um que não bloqueia nada é ignorado. O critério precisa ser claro e possível de cumprir: bloqueia o que é grave **e** tem solução, e mostra o resto. Vulnerabilidades sem correção publicada aparecem na aba Security, mas não param o pipeline, porque ninguém consegue corrigi-las ainda.
+
+**No projeto:** a opção `--ignore-unfixed` do Trivy no gate da imagem, enquanto o relatório completo vai para a aba Security.
+
+### Scan agendado
+
+Uma dependência que era segura ontem pode ter uma vulnerabilidade publicada hoje, sem nenhuma mudança no código. Um pipeline que só roda em commits não percebe isso. O scan semanal reavalia a `main` com a base de vulnerabilidades atualizada.
+
+**No projeto:** o gatilho `schedule` do [security.yml](.github/workflows/security.yml), em conjunto com o Dependabot.
+
+### Cadeia de suprimentos (*supply chain*)
+
+As ferramentas do pipeline também são dependências e podem ser comprometidas: uma imagem alterada no registry roda com acesso ao código e aos segredos do pipeline. Fixar as imagens por digest e a imagem base também garante que o que foi analisado é o que roda. Uma troca de versão sempre passa por um pull request.
+
+**No projeto:** as variáveis `TRIVY_IMAGE` e `GITLEAKS_IMAGE` do [security.yml](.github/workflows/security.yml) e o `FROM ...@sha256:` do [Dockerfile](backend/Dockerfile).
+
+### Falsos positivos tratados com transparência
+
+Toda ferramenta de análise estática gera falsos positivos. Silenciar a ferramenta inteira esconderia os verdadeiros. A supressão é feita linha a linha, com a regra específica e o motivo escrito no código, e fica sujeita à revisão do PR.
+
+**No projeto:** o `# nosec B105` em [audit_log.py](backend/app/models/audit_log.py), onde o Bandit confunde o nome da ação `password_copied` com uma senha.
+
+### Segurança que se paga desde o primeiro uso
+
+Ao ser executada pela primeira vez, a análise de dependências encontrou uma vulnerabilidade real (PYSEC-2026-4320 no `certifi`, usado nos testes), e o scan da imagem encontrou 7 vulnerabilidades altas do OpenSSL e do zstd que já tinham correção no Debian. Ambas foram corrigidas na mesma entrega, com a atualização do pacote e o `apt-get upgrade` no Dockerfile.

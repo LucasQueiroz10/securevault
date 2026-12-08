@@ -1,0 +1,194 @@
+name: Security
+
+# Pipeline DevSecOps: cada camada do sistema tem uma análise própria.
+#   código          -> SAST (Bandit e CodeQL)
+#   histórico Git   -> segredos (Gitleaks)
+#   dependências    -> vulnerabilidades conhecidas (pip-audit e Trivy)
+#   imagem e IaC    -> vulnerabilidades e configuração (Trivy)
+# Os resultados vão para a aba Security do repositório (formato SARIF).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Vulnerabilidades novas aparecem sem nenhuma mudança no código: o scan
+  # semanal pega o que foi publicado depois do último commit.
+  schedule:
+    - cron: "0 9 * * 1"
+  # O CD roda estas mesmas análises antes de publicar uma versão.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # Ferramentas fixadas por versão e digest: uma ferramenta de segurança
+  # comprometida no registry não entra no pipeline sem um PR.
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  BANDIT_VERSION: "1.9.4"
+  PIP_AUDIT_VERSION: "2.10.1"
+
+jobs:
+  sast:
+    name: sast
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Bandit
+        run: pip install "bandit[sarif]==${BANDIT_VERSION}"
+
+      # Relatório completo para a aba Security, sem interromper o job.
+      - name: Bandit report
+        run: bandit -r backend/app -f sarif -o bandit.sarif --exit-zero
+
+      - name: Upload Bandit results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
+
+      # Bloqueia o pipeline com achados de severidade média ou alta.
+      - name: Bandit gate (medium and high)
+        run: bandit -r backend/app -ll
+
+  codeql:
+    name: codeql (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # actions: também analisa os próprios workflows (ex.: injeção de comandos).
+        language: [python, javascript-typescript, actions]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: codeql-${{ matrix.language }}
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # Histórico completo: um segredo apagado em um commit posterior continua
+      # recuperável no Git e precisa ser encontrado.
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --no-banner \
+            --report-format sarif --report-path /repo/gitleaks.sarif
+
+      - name: Upload Gitleaks results
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+  dependencies:
+    name: dependencies
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Base de vulnerabilidades do próprio ecossistema Python (PyPA).
+      - name: pip-audit
+        run: |
+          pip install "pip-audit==${PIP_AUDIT_VERSION}"
+          pip-audit -r backend/requirements-dev.txt --progress-spinner off
+
+      - name: Trivy report
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/repo" "$TRIVY_IMAGE" fs \
+            --scanners vuln --format sarif --output /repo/trivy-deps.sarif /repo/backend
+
+      - name: Upload Trivy results
+        if: always() && hashFiles('trivy-deps.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-deps.sarif
+          category: trivy-dependencies
+
+      - name: Trivy gate (high and critical)
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/repo" "$TRIVY_IMAGE" fs \
+            --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /repo/backend
+
+  container:
+    name: container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Configuração insegura no Dockerfile (ex.: rodar como root, segredos em ENV).
+      - name: Trivy IaC scan
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/repo" "$TRIVY_IMAGE" config \
+            --severity HIGH,CRITICAL --exit-code 1 /repo
+
+      - name: Build image
+        run: docker build -t securevault-api:scan backend
+
+      - name: Trivy image report
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL --format sarif --output /out/trivy-image.sarif securevault-api:scan
+
+      - name: Upload Trivy image results
+        if: always() && hashFiles('trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      # Bloqueia só o que já tem correção publicada: o que ainda não tem correção
+      # não depende de nós e fica visível na aba Security.
+      - name: Trivy image gate (high and critical with fix)
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 securevault-api:scan

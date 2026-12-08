@@ -31,6 +31,10 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 | CI | GitHub Actions | Em uso |
 | CD | GitHub Actions, com publicação no GitHub Container Registry (GHCR) e deploy em ambiente simulado | Em uso |
 | Segredos do pipeline | GitHub Secrets (environment `homologacao`) | Em uso |
+| SAST | Bandit e CodeQL | Em uso |
+| Busca de segredos | Gitleaks | Em uso |
+| Vulnerabilidades em dependências | pip-audit e Trivy | Em uso |
+| Vulnerabilidades na imagem e no Dockerfile | Trivy | Em uso |
 | Atualização de dependências | Dependabot | Em uso |
 | Organização do trabalho | GitHub Issues, Milestones e Projects | Em uso |
 
@@ -39,6 +43,7 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 ```text
 .github/workflows/ci.yml   Pipeline de integração contínua
 .github/workflows/pr-title.yml   Recusa PRs com título fora do padrão de commits
+.github/workflows/security.yml   Pipeline DevSecOps: SAST, segredos, dependências e imagem
 .github/ISSUE_TEMPLATE/    Modelos de issue (funcionalidade, defeito, DevOps)
 .github/pull_request_template.md   Modelo de PR com o checklist de revisão
 .github/dependabot.yml     Atualização semanal de dependências
@@ -262,14 +267,15 @@ A imagem da API foi montada com estas decisões:
 | Decisão | Motivo |
 |---|---|
 | Build multi-stage | A instalação das dependências acontece em um estágio separado, e só o resultado vai para a imagem final |
-| Base `python:3.12-slim` | Imagem enxuta, na mesma versão do Python usada no CI |
-| Dependências de produção separadas | Ferramentas de teste não entram na imagem: são 26 pacotes de produção |
+| Base `python:3.12-slim` fixada por digest | Imagem enxuta, na mesma versão do Python usada no CI. O digest garante que o mesmo Dockerfile gere sempre a mesma base, e o Dependabot propõe as atualizações |
+| `apt-get upgrade` no estágio final | Aplica as correções de segurança do Debian publicadas depois da imagem base, que o scan da imagem acusaria |
+| Dependências de produção separadas | Ferramentas de teste não entram na imagem: são 27 pacotes de produção |
 | Usuário sem privilégios (UID 1000) | Se a aplicação for invadida, o atacante não é root dentro do contêiner |
 | `.dockerignore` como lista de permissão | Só o código, as migrações e o `requirements.txt` entram no build, então arquivos como `.env` ou bancos locais não vão para a imagem |
 | Nenhum segredo na imagem | `DATABASE_URL` é informada ao rodar o contêiner e não fica gravada nas camadas |
 | `HEALTHCHECK` em `/health` | O Docker sabe se a API está respondendo, não apenas se o processo existe |
 
-A imagem final ocupa cerca de 312 MB, dos quais cerca de 180 MB são da imagem base.
+A imagem final ocupa cerca de 350 MB, segundo o `docker image inspect`. As correções de segurança do Debian acrescentam cerca de 17 MB.
 
 ## Docker Compose
 
@@ -298,14 +304,65 @@ O pipeline roda a cada push e pull request para a `main`:
    6. Executa o `scripts/vault-e2e.sh`: cadastro, login, categoria, credencial, histórico e logout no PostgreSQL. O teste também lê o banco com `pg_dump` e falha se a senha aparecer em texto puro.
    7. Em caso de falha, mostra os logs dos serviços.
 
+## Pipeline DevSecOps
+
+O workflow [security.yml](.github/workflows/security.yml) analisa cada camada do sistema. Ele roda em todo pull request e push na `main`, toda segunda-feira (para pegar vulnerabilidades publicadas depois do último commit) e dentro do CD, antes de publicar uma versão.
+
+```mermaid
+flowchart LR
+    PR[Pull request] --> CI[CI: testes, imagem, smoke e e2e]
+    PR --> SEC
+    subgraph SEC[Security]
+        direction TB
+        SAST[sast: Bandit]
+        CQL[codeql: Python, JavaScript e workflows]
+        GL[secrets: Gitleaks no histórico]
+        DEP[dependencies: pip-audit e Trivy]
+        IMG[container: Trivy na imagem e no Dockerfile]
+    end
+    CI --> M{Checks obrigatórios}
+    SEC --> M
+    M -- passaram --> MAIN[Merge na main]
+    SEC -. SARIF .-> TAB[Aba Security do GitHub]
+```
+
+| Job | Ferramenta | O que analisa | Bloqueia o merge quando |
+|---|---|---|---|
+| `sast` | Bandit | Código Python da API (SAST) | Há achado de severidade média ou alta |
+| `codeql` | CodeQL (`security-extended`) | Código Python, JavaScript da interface e os próprios workflows | Não bloqueia: os alertas aparecem no PR e na aba Security |
+| `secrets` | Gitleaks | Todo o histórico do Git | Há qualquer segredo, mesmo em um commit antigo |
+| `dependencies` | pip-audit e Trivy | Pacotes Python de produção e de teste | Há vulnerabilidade conhecida (pip-audit) ou alta/crítica (Trivy) |
+| `container` | Trivy | Dockerfile (configuração) e a imagem gerada (sistema e pacotes) | Há configuração insegura alta/crítica, ou vulnerabilidade alta/crítica **com correção disponível** |
+
+Decisões:
+
+- **Resultados em SARIF na aba Security.** Os achados ficam em um só lugar, com histórico, e aparecem como anotações no PR.
+- **Vulnerabilidades sem correção não bloqueiam.** Elas ficam visíveis na aba Security, mas bloquear por algo que ninguém pode corrigir apenas pararia o pipeline. As que têm correção bloqueiam, e o `apt-get upgrade` do Dockerfile aplica as correções do Debian.
+- **Ferramentas fixadas por versão e digest.** Uma ferramenta de segurança comprometida ou alterada no registry não entra no pipeline sem passar por um pull request.
+- **Falsos positivos ficam documentados no código.** Um `# nosec` sempre vem com a regra (por exemplo, `B105`) e com um comentário explicando o motivo.
+
+Para rodar as mesmas análises localmente:
+
+```bash
+cd backend
+pip install "bandit[sarif]==1.9.4" pip-audit==2.10.1
+bandit -r app -ll
+pip-audit -r requirements-dev.txt
+cd ..
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact
+docker build -t securevault-api:scan backend
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image --severity HIGH,CRITICAL --ignore-unfixed securevault-api:scan
+```
+
 ## Pipeline de CD
 
 O pipeline roda ao enviar uma tag no formato `vX.Y.Z`:
 
 1. **`ci`:** executa o mesmo pipeline de CI dos pull requests.
-2. **`publish`:** confere se o commit da tag está na `main`, gera a imagem e a publica no GHCR.
-3. **`deploy`:** baixa a imagem publicada pelo digest, sobe a stack no ambiente `homologacao` e executa o smoke test, conferindo a versão no ar.
-4. **`release`:** cria a release no GitHub, com a referência e o digest da imagem. Só roda se o deploy passar.
+2. **`security`:** executa as mesmas análises de segurança dos pull requests (veja [Pipeline DevSecOps](#pipeline-devsecops)).
+3. **`publish`:** só roda se `ci` e `security` passarem. Ele confere se o commit da tag está na `main`, gera a imagem e a publica no GHCR.
+4. **`deploy`:** baixa a imagem publicada pelo digest, sobe a stack no ambiente `homologacao` e executa o smoke test, conferindo a versão no ar.
+5. **`release`:** cria a release no GitHub, com a referência e o digest da imagem. Só roda se o deploy passar.
 
 ### Ambiente de homologação simulado
 
@@ -373,7 +430,7 @@ O procedimento completo, os cuidados com o banco de dados e as evidências estã
 A `main` é protegida por um ruleset do GitHub:
 
 - Toda mudança entra por pull request.
-- Os checks `test` e `docker` precisam passar antes do merge.
+- Os checks precisam passar antes do merge: `test` e `docker` (CI), `conventional-title` (título do PR) e `sast`, `secrets`, `dependencies` e `container` (segurança).
 - A branch não pode ser apagada nem ter o histórico reescrito.
 
 ## Organização do trabalho
@@ -430,4 +487,5 @@ bash scripts/github-setup.sh
 | Geral | Interface para interação (web, com previsão de troca por desktop) | Em uso |
 | A3 | Organização do repositório no GitHub | Concluída |
 | A3 | Sistema completo: login, cofre cifrado, categorias e histórico | Concluída |
-| A3 | DevSecOps, observabilidade e demonstração | Pendente |
+| A3 | Pipeline DevSecOps: SAST, segredos, dependências e contêiner | Concluída |
+| A3 | Observabilidade e demonstração | Pendente |

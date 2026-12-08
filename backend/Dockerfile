@@ -1,6 +1,9 @@
+# A imagem base é fixada pelo digest: o mesmo Dockerfile gera sempre a mesma
+# base, e o Dependabot abre um PR quando sai uma versão nova dela.
+
 # Estágio de build: instala as dependências em um venv. Nada além do venv
 # passa para a imagem final.
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 WORKDIR /build
 COPY requirements.txt .
@@ -9,7 +12,7 @@ RUN python -m venv --without-pip /opt/venv \
 
 
 # Estágio final: é a imagem que vai para produção.
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -19,6 +22,12 @@ ENV PATH="/opt/venv/bin:$PATH" \
 # dentro do container.
 RUN groupadd --system --gid 1000 app \
     && useradd --system --uid 1000 --gid app --no-create-home app
+
+# Correções de segurança do Debian publicadas depois da imagem base. Sem isso,
+# o scan da imagem (Trivy) acusa vulnerabilidades que já têm correção.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv

@@ -77,8 +77,9 @@ existing_issues="$(gh issue list --repo "$repo" --state all --limit 500 \
   --json number,title --jq '.[] | "\(.number)\t\(.title)"')"
 
 # issue <título> <milestone> <labels> <corpo> [onde foi entregue]
-# Com o último argumento (ex.: "PR #2" ou "commit abc1234"), a issue é um
-# registro retroativo e já nasce fechada, apontando para o trabalho feito.
+# Com o último argumento (ex.: "PR #2" ou "commit abc1234"), a issue já foi
+# entregue antes de existir: é um registro retroativo, que nasce fechado e
+# aponta para o trabalho feito.
 issue() {
   local title="$1" milestone="$2" labels="$3" body="$4" delivered="${5:-}" number url
   number="$(printf '%s\n' "$existing_issues" | awk -F'\t' -v t="$title" '$2 == t { print $1; exit }')"
@@ -147,14 +148,14 @@ issue "chore: organizar o repositório no GitHub" "A3" \
 - [ ] CONTRIBUTING.md e SECURITY.md
 - [ ] Dependabot
 - [ ] Labels, milestones e issues criados por script
-- [ ] Project board"
+- [ ] Project board" "PR #9"
 issue "feat: login com token de acesso" "A3" \
   "type: feature,role: dev,area: app,priority: high" \
   "Rota de login que devolve um token de acesso com validade curta, exigido pelas rotas do cofre.
 
 - [ ] POST /auth/login
 - [ ] Rotas protegidas recusam requisições sem token válido
-- [ ] Testes de sucesso, senha errada e token expirado"
+- [ ] Testes de sucesso, senha errada e token expirado" "PR #13"
 issue "feat: cofre de credenciais cifrado" "A3" \
   "type: feature,role: dev,area: app,priority: high" \
   "Criar, listar, ver, editar e excluir credenciais. Os dados sensíveis são cifrados com AES-GCM e uma chave derivada da senha do usuário.
@@ -162,20 +163,20 @@ issue "feat: cofre de credenciais cifrado" "A3" \
 - [ ] CRUD em /credentials
 - [ ] Dados cifrados no banco
 - [ ] Um usuário não acessa credenciais de outro
-- [ ] Testes"
+- [ ] Testes" "PR #13"
 issue "feat: categorias e log de auditoria" "A3" \
   "type: feature,role: dev,area: app" \
   "Organizar credenciais em categorias e registrar cada ação sobre elas.
 
 - [ ] CRUD em /categories
 - [ ] Ações registradas em audit_logs e listadas em /audit
-- [ ] Testes"
+- [ ] Testes" "PR #13"
 issue "feat: interface web completa" "A3" \
   "type: feature,role: dev,area: app,priority: high" \
   "Login, logout, listagem, busca e edição das credenciais, categorias e histórico na interface web.
 
 - [ ] Telas de login e do cofre
-- [ ] Verificação da interface no CI"
+- [ ] Verificação da interface no CI" "PR #13"
 issue "ci: análise estática de segurança (SAST) e de segredos" "A3" \
   "type: devops,role: quality,area: security,priority: high" \
   "Análise do código e busca de segredos a cada pull request, com resultados na aba Security.
@@ -217,6 +218,26 @@ issue "chore: release v1.0.0" "A3" \
 
 close_milestone "A1"
 close_milestone "A2"
+
+# --- Títulos dos PRs antigos --------------------------------------------------
+# PRs abertos antes do padrão de títulos recebem o título que teriam hoje. O
+# histórico de commits não muda: só o título exibido no GitHub.
+say "Títulos dos PRs antigos"
+pr_title() {
+  if [ "$(gh pr view "$1" --repo "$repo" --json title --jq .title)" != "$2" ]; then
+    gh pr edit "$1" --repo "$repo" --title "$2" >/dev/null
+    echo "ajustado: #$1 $2"
+  else
+    echo "já está no padrão: #$1"
+  fi
+}
+pr_title 1 "docs: save README as UTF-8"
+pr_title 3 "build: add optimized Docker image"
+pr_title 4 "build: add Docker Compose stack with PostgreSQL"
+pr_title 5 "ci: publish versioned images to GHCR"
+pr_title 6 "ci: deploy published image to simulated environment"
+pr_title 7 "docs: add rollback drill and documentation"
+pr_title 8 "feat: add web registration interface"
 
 # --- Project board ------------------------------------------------------------
 say "Project board"
