@@ -1,0 +1,57 @@
+// Lê os logs dos contêineres do Compose pelo Docker e os envia ao Loki.
+
+discovery.docker "compose" {
+  host = "unix:///var/run/docker.sock"
+  // Só os contêineres deste projeto do Compose. O nome vem do docker-compose,
+  // então outras stacks na mesma máquina ficam de fora.
+  filter {
+    name   = "label"
+    values = [string.format("com.docker.compose.project=%s", sys.env("COMPOSE_PROJECT"))]
+  }
+}
+
+// Os rótulos dos logs no Loki: projeto e serviço do Compose.
+discovery.relabel "compose" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "compose" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.compose.targets
+  relabel_rules = discovery.relabel.compose.rules
+  forward_to    = [loki.process.api.receiver]
+}
+
+// Os logs da API são JSON: o nível vira um rótulo, para filtrar erros e avisos
+// sem ler cada linha. Os demais campos são lidos na consulta com "| json".
+loki.process "api" {
+  stage.match {
+    selector = "{service=\"api\"}"
+
+    stage.json {
+      expressions = { level = "level" }
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
