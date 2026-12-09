@@ -397,3 +397,59 @@ Toda ferramenta de análise estática gera falsos positivos. Silenciar a ferrame
 ### Segurança que se paga desde o primeiro uso
 
 Ao ser executada pela primeira vez, a análise de dependências encontrou uma vulnerabilidade real (PYSEC-2026-4320 no `certifi`, usado nos testes), e o scan da imagem encontrou 7 vulnerabilidades altas do OpenSSL e do zstd que já tinham correção no Debian. Ambas foram corrigidas na mesma entrega, com a atualização do pacote e o `apt-get upgrade` no Dockerfile.
+
+## Observabilidade
+
+### Os três pilares: métricas, logs e alertas
+
+Métricas respondem "quanto" e "com que frequência": são números baratos de guardar, bons para gráficos e alertas. Logs respondem "o que aconteceu" em um evento específico. Os alertas avisam quando uma métrica sai do normal, sem que alguém precise ficar olhando o dashboard. Um responde ao outro: o alerta avisa, o gráfico mostra quando começou, e o log explica a causa.
+
+**No projeto:** métricas no Prometheus, logs no Loki, ambos no mesmo [dashboard](observability/grafana/dashboards/securevault.json), e as regras em [alerts.yml](observability/prometheus/alerts.yml).
+
+### Sinais de ouro (*golden signals*)
+
+O livro de SRE do Google resume a saúde de um serviço em quatro sinais: **latência**, **tráfego**, **erros** e **saturação**. São os sinais que o usuário sente. O dashboard começa por eles, e os painéis de negócio (logins, ações no cofre) vêm depois.
+
+**No projeto:** a seção "Visão geral" do dashboard e as métricas `http_requests_total`, `http_request_duration_seconds` e `http_requests_in_progress`, mais o consumo de CPU e memória do processo.
+
+### Percentis em vez de média
+
+A média esconde quem espera mais. Se 95 requisições levam 10 ms e 5 levam 2 s, a média é de cerca de 110 ms, e ninguém teve essa experiência. O p95 mostra que 5% dos usuários esperam 2 s. O histograma guarda a distribuição dos tempos, e o Prometheus calcula os percentis a partir dele.
+
+**No projeto:** o painel "Latência (percentis)" e o alerta `HighLatency`, que usam o p95.
+
+### Cardinalidade sob controle
+
+Cada combinação de rótulos é uma série guardada pelo Prometheus. Um rótulo com o caminho real (`/credentials/<id>`) criaria uma série por credencial, e o consumo de memória cresceria sem limite. Os rótulos usam valores de um conjunto pequeno e conhecido: o modelo da rota, o método e o status.
+
+**No projeto:** a função `_route_of` em [observability.py](backend/app/core/observability.py), que usa o modelo da rota, e o rótulo `unmatched` para caminhos inexistentes.
+
+### Logs estruturados e id de correlação
+
+Um log em texto livre só pode ser lido. Um log em JSON pode ser filtrado por campo: todas as respostas 500 de uma rota, ou tudo de uma requisição. O id da requisição (`X-Request-ID`) volta na resposta e está em cada linha do log. Com ele, a reclamação de um usuário leva direto às linhas daquela requisição.
+
+**No projeto:** o `JsonFormatter` e o middleware `observe_request` em [observability.py](backend/app/core/observability.py).
+
+### Logs sem dados sensíveis
+
+Logs são copiados para vários lugares e guardados por mais tempo que os dados da aplicação. Uma senha em um log vaza por um caminho que ninguém está vigiando. O que entra no log é escolhido campo a campo, e um teste falha se uma senha aparecer.
+
+**No projeto:** o teste `test_logs_never_contain_passwords` em [test_observability.py](backend/tests/test_observability.py).
+
+### Observabilidade como código
+
+Dashboards montados à mão na interface se perdem quando o volume é recriado e não passam por revisão. Aqui, as fontes de dados, o dashboard, a coleta e os alertas são arquivos versionados, carregados automaticamente quando a stack sobe. A edição pela interface do Grafana está desativada: uma mudança no dashboard passa por pull request, como o código.
+
+**No projeto:** a pasta [observability](observability) e o [docker-compose.observability.yml](docker-compose.observability.yml).
+
+### Telemetria testada no pipeline
+
+Uma telemetria quebrada só é percebida quando alguém precisa dela, geralmente durante um incidente. O CI sobe a stack de observabilidade e confere, de ponta a ponta, que as métricas chegam ao Prometheus, que os logs chegam ao Loki e que o Grafana tem o dashboard e as fontes de dados funcionando.
+
+**No projeto:** o [scripts/observability-check.sh](scripts/observability-check.sh), no job `docker` do [ci.yml](.github/workflows/ci.yml), e os testes de métricas e logs em [test_observability.py](backend/tests/test_observability.py).
+
+### Alertar pelo sintoma
+
+Os alertas olham para o que o usuário sente (API fora do ar, erros, lentidão) e para um risco de segurança concreto (força bruta), e não para causas internas, como CPU alta. Uma CPU a 90% sem impacto no usuário não precisa acordar ninguém. Uma latência alta precisa, qualquer que seja a causa.
+
+**No projeto:** as quatro regras em [alerts.yml](observability/prometheus/alerts.yml).

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
 
+    # Nível mínimo dos logs (DEBUG, INFO, WARNING, ERROR).
+    log_level: str = "INFO"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         # utf-8-sig aceita o arquivo com ou sem BOM (o Out-File -Encoding utf8

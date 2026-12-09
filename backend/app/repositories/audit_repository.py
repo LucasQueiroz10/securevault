@@ -2,6 +2,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.core.observability import AUDIT_EVENTS
 from app.models.audit_log import AuditAction, AuditLog
 
 
@@ -17,6 +18,7 @@ class AuditRepository:
         credential_title: str | None = None,
     ) -> None:
         self.db.add(AuditLog(user_id=user_id, action=action, credential_id=credential_id, credential_title=credential_title))
+        AUDIT_EVENTS.labels(action.value).inc()
 
     def list(self, user_id: uuid.UUID, limit: int) -> list[AuditLog]:
         return (

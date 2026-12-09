@@ -6,6 +6,20 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import audit, auth, categories, credentials
 from app.core.config import settings
+from app.core.observability import (
+    ACTIVE_SESSIONS,
+    APP_INFO,
+    logger,
+    metrics_response,
+    observe_request,
+    setup_logging,
+)
+from app.core.sessions import session_store
+
+setup_logging(settings.log_level)
+APP_INFO.labels(settings.app_version).set(1)
+# Calculado na hora da coleta, a partir das sessões que estão na memória.
+ACTIVE_SESSIONS.set_function(session_store.active_count)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -35,6 +49,9 @@ async def no_store_for_vault(request: Request, call_next):
     return response
 
 
+# Registrado por último para ser o mais externo: mede o tempo total da requisição.
+app.middleware("http")(observe_request)
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -48,3 +65,13 @@ def web_interface():
 @app.get("/health", tags=["health"])
 def health():
     return {"status": "ok", "version": settings.app_version}
+
+
+# Coletado pelo Prometheus. A API só fica acessível em 127.0.0.1 e na rede
+# interna do Compose, então as métricas não ficam expostas para fora.
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return metrics_response()
+
+
+logger.info("api started", extra={"version": settings.app_version})

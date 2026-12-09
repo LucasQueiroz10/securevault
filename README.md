@@ -35,6 +35,9 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 | Busca de segredos | Gitleaks | Em uso |
 | Vulnerabilidades em dependências | pip-audit e Trivy | Em uso |
 | Vulnerabilidades na imagem e no Dockerfile | Trivy | Em uso |
+| Métricas | `prometheus_client` na API e Prometheus 3 | Em uso |
+| Logs | JSON na saída padrão, Grafana Alloy e Loki 3 | Em uso |
+| Dashboards e alertas | Grafana 13 e regras de alerta do Prometheus | Em uso |
 | Atualização de dependências | Dependabot | Em uso |
 | Organização do trabalho | GitHub Issues, Milestones e Projects | Em uso |
 
@@ -55,16 +58,21 @@ scripts/github-setup.sh    Cria labels, milestones, issues e o Project board
 .github/workflows/rollback-drill.yml   Exercício de rollback, iniciado à mão
 docs/rollback.md           Procedimento de rollback e evidências da simulação
 docker-compose.yml         Sobe a API, as migrações e o PostgreSQL
+docker-compose.observability.yml   Prometheus, Loki, Alloy e Grafana
+observability/             Configuração da observabilidade (coleta, alertas e dashboard)
 .env.example               Modelo das variáveis do Compose (só valores fictícios)
 scripts/deploy.sh          Implanta uma versão publicada e roda o smoke test
 scripts/rollback-drill.sh  Simula uma versão com defeito e o rollback
 scripts/smoke-test.sh      Verifica a API, a versão no ar e a gravação no banco
 scripts/vault-e2e.sh       Testa o fluxo completo do cofre e confere que o banco só guarda dados cifrados
+scripts/observability-check.sh   Confere que métricas e logs chegam ao Prometheus, ao Loki e ao Grafana
+scripts/demo-traffic.sh    Gera tráfego e uma tentativa de força bruta para a demonstração
 devops.md                  Práticas de DevOps usadas no projeto
 backend/
   app/                     Código da API (rotas, serviços, repositórios, modelos)
   app/core/security.py     Hash de senhas, derivação da chave e criptografia
   app/core/sessions.py     Sessões de login e bloqueio por tentativas
+  app/core/observability.py   Métricas, logs em JSON e id das requisições
   app/static/              Interface web (HTML, CSS e JavaScript)
   migrations/              Histórico de alterações do banco (Alembic)
   tests/                   Testes automatizados
@@ -106,6 +114,8 @@ Para conferir e administrar a stack:
 | `docker compose logs -f api` | Acompanha os logs da API |
 | `docker compose down` | Para a stack e mantém os dados |
 | `docker compose down -v` | Para a stack e **apaga os dados do banco** |
+
+Para subir também a observabilidade (Prometheus, Loki, Alloy e Grafana), veja [Observabilidade](#observabilidade).
 
 ### Com uma versão publicada
 
@@ -154,6 +164,7 @@ Os arquivos `.env` ficam fora do Git. Nunca coloque credenciais reais nos arquiv
 | `POSTGRES_DB` | Sim | Nome do banco |
 | `API_IMAGE` | Não | Imagem da API a executar. O padrão é `securevault-api:local` |
 | `APP_VERSION` | Não | Versão informada em `/health`. É gravada na imagem durante a release, e o padrão é `dev` |
+| `GRAFANA_ADMIN_PASSWORD` | Só com a observabilidade | Senha do usuário `admin` do Grafana |
 
 Sem as variáveis obrigatórias, o Compose para com um erro antes de iniciar qualquer serviço. A senha do banco só é definida quando o volume é criado pela primeira vez: para trocá-la depois, é preciso alterá-la dentro do PostgreSQL ou recriar o volume, o que apaga os dados.
 
@@ -172,6 +183,7 @@ Sem essa variável, a aplicação não inicia. Para PostgreSQL, a URL precisa in
 | `SESSION_TTL_MINUTES` | `30` | Duração de uma sessão de login |
 | `LOGIN_MAX_ATTEMPTS` | `5` | Senhas erradas seguidas antes de bloquear o login do usuário |
 | `LOGIN_LOCKOUT_SECONDS` | `300` | Duração do bloqueio |
+| `LOG_LEVEL` | `INFO` | Nível mínimo dos logs (`DEBUG`, `INFO`, `WARNING` ou `ERROR`) |
 
 ## API
 
@@ -180,6 +192,7 @@ A documentação interativa fica em `/docs` (Swagger UI). As rotas marcadas com 
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health` | Informa se o processo da API está respondendo e qual versão está rodando. Não verifica o banco |
+| `GET` | `/metrics` | Métricas no formato do Prometheus. Fica fora do Swagger |
 | `POST` | `/auth/register` | Cadastra um usuário |
 | `POST` | `/auth/login` | Confere a senha, abre o cofre e devolve o token da sessão |
 | `POST` | `/auth/logout` 🔒 | Encerra a sessão e descarta a chave do cofre |
@@ -290,6 +303,105 @@ A imagem final ocupa cerca de 350 MB, segundo o `docker image inspect`. As corre
 | Sem capabilities do Linux e `no-new-privileges` | A API roda sem privilégios extras do sistema e não consegue obtê-los |
 | Variáveis com `:?` | Falta de configuração interrompe a subida com uma mensagem clara |
 
+## Observabilidade
+
+```mermaid
+flowchart LR
+    U[Usuário] --> API
+    subgraph App[Stack principal]
+        API[API FastAPI] --> DB[(PostgreSQL)]
+    end
+    subgraph Obs[docker-compose.observability.yml]
+        P[Prometheus] -->|coleta /metrics a cada 15 s| API
+        A[Grafana Alloy] -->|lê a saída dos contêineres| D[Docker]
+        A -->|envia| L[Loki]
+        G[Grafana] --> P
+        G --> L
+    end
+    API -. logs JSON .-> D
+```
+
+### Como executar
+
+Com o `GRAFANA_ADMIN_PASSWORD` definido no `.env`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --build --wait
+bash scripts/demo-traffic.sh        # gera tráfego, erros e uma tentativa de força bruta
+bash scripts/observability-check.sh # confere que tudo está chegando
+```
+
+| Serviço | Endereço | Função |
+|---|---|---|
+| Grafana | <http://127.0.0.1:3000> (usuário `admin`) | Dashboard "SecureVault — Visão geral", que é a página inicial |
+| Prometheus | <http://127.0.0.1:9090> | Métricas, consultas e estado dos alertas (`/alerts`) |
+| Loki | só na rede interna | Armazena os logs por 7 dias |
+| Alloy | só na rede interna | Coleta os logs dos contêineres deste projeto do Compose |
+
+Para desligar, use o mesmo par de arquivos: `docker compose -f docker-compose.yml -f docker-compose.observability.yml down`.
+
+### Dashboard
+
+O dashboard fica em [observability/grafana/dashboards/securevault.json](observability/grafana/dashboards/securevault.json) e é carregado automaticamente, junto com as fontes de dados. Alterá-lo exige um PR, porque a edição pela interface do Grafana está desativada.
+
+| Seção | Painéis |
+|---|---|
+| Visão geral | API no ar, versão em execução, tráfego, taxa de erros 5xx, latência p95 e sessões ativas |
+| Tráfego e erros | Requisições por rota, respostas por status, taxa de erros 5xx e 4xx, requisições em andamento |
+| Latência | Percentis p50, p95 e p99, e p95 por rota |
+| Consumo de recursos | CPU, memória e descritores de arquivo do processo da API |
+| Cofre e segurança | Logins por resultado (aceitos, senha errada, bloqueados), ações no cofre, alertas e logins recusados |
+| Logs | Logs da API e erros e avisos de todos os serviços |
+
+### Métricas da API
+
+| Métrica | Tipo | Rótulos | Uso |
+|---|---|---|---|
+| `http_requests_total` | Contador | `method`, `route`, `status` | Tráfego e taxa de erros |
+| `http_request_duration_seconds` | Histograma | `method`, `route` | Latência (percentis) |
+| `http_requests_in_progress` | Gauge | | Saturação |
+| `securevault_logins_total` | Contador | `result` (`success`, `failure`, `locked`) | Logins e tentativas de força bruta |
+| `securevault_audit_events_total` | Contador | `action` | Uso do cofre |
+| `securevault_active_sessions` | Gauge | | Cofres abertos |
+| `securevault_app_info` | Gauge | `version` | Versão em execução |
+| `process_*` | Vários | | CPU, memória e descritores de arquivo do processo |
+
+O rótulo `route` usa o modelo da rota (`/credentials/{credential_id}`), e não o caminho real. Com um rótulo por id, o número de séries cresceria a cada credencial criada. Caminhos inexistentes ficam todos em `route="unmatched"`. O healthcheck e a própria coleta (`/health` e `/metrics`) não entram nas métricas de tráfego, para que o painel mostre só o uso real.
+
+### Logs
+
+Cada linha é um objeto JSON:
+
+```json
+{"timestamp": "2026-12-08T01:23:28.268+00:00", "level": "warning", "logger": "securevault.request", "message": "request", "request_id": "9f0c…", "method": "POST", "route": "/auth/login", "status": 401, "duration_ms": 92.4}
+```
+
+- Toda resposta traz o cabeçalho `X-Request-ID`, que também está no log. Quem envia um `X-Request-ID` válido recebe o mesmo id de volta, o que permite seguir uma requisição de ponta a ponta.
+- Requisições com status 4xx são registradas como `warning`, e as com 5xx como `error`. O nível vira um rótulo no Loki, para filtrar sem ler cada linha.
+- Os logins recusados registram o nome de usuário, para identificar ataques a uma conta. Senhas, tokens e o conteúdo das credenciais nunca entram nos logs, e há um teste que confere isso.
+
+No Grafana, em **Explore → Loki**, algumas consultas úteis:
+
+| Consulta | Mostra |
+|---|---|
+| `{service="api", level="error"}` | Erros da API |
+| `{service="api"} \| json \| status >= 400` | Requisições com erro |
+| `{service="api"} \| json \| request_id="<id>"` | Tudo o que aconteceu em uma requisição |
+| `{service="api"} \| json \| message=~"login (failed\|locked)"` | Logins recusados |
+
+### Alertas
+
+As regras ficam em [observability/prometheus/alerts.yml](observability/prometheus/alerts.yml), e o estado delas aparece no painel "Alertas" e em <http://127.0.0.1:9090/alerts>.
+
+| Alerta | Dispara quando |
+|---|---|
+| `ApiDown` | O Prometheus não consegue coletar a API por 1 minuto |
+| `HighErrorRate` | Mais de 5% das requisições terminam em 5xx por 5 minutos |
+| `HighLatency` | O p95 da latência passa de 1 segundo por 5 minutos |
+| `LoginBruteForce` | Mais de 10 logins recusados em 5 minutos. O `demo-traffic.sh` dispara este alerta de propósito |
+
+Não há envio de notificações (Alertmanager): os alertas são acompanhados pelo dashboard.
+
 ## Pipeline de CI
 
 O pipeline roda a cada push e pull request para a `main`:
@@ -302,7 +414,8 @@ O pipeline roda a cada push e pull request para a `main`:
    4. Executa o `scripts/smoke-test.sh`.
    5. Confere se a interface web e seus arquivos são servidos pela imagem.
    6. Executa o `scripts/vault-e2e.sh`: cadastro, login, categoria, credencial, histórico e logout no PostgreSQL. O teste também lê o banco com `pg_dump` e falha se a senha aparecer em texto puro.
-   7. Em caso de falha, mostra os logs dos serviços.
+   7. Sobe a stack de observabilidade e executa o `scripts/observability-check.sh`, que confere se as métricas chegam ao Prometheus, se os logs chegam ao Loki e se o Grafana tem o dashboard e as fontes de dados.
+   8. Em caso de falha, mostra os logs dos serviços.
 
 ## Pipeline DevSecOps
 
@@ -470,6 +583,11 @@ bash scripts/github-setup.sh
 - O bloqueio de login fica na memória e vale por nome de usuário. Não há limite por endereço IP.
 - A API não usa HTTPS, por isso fica publicada apenas em `127.0.0.1`. Um ambiente público precisaria de HTTPS antes de receber senhas.
 - O cadastro não tem limite de tentativas, o que seria necessário em um ambiente público.
+- O Alloy lê o socket do Docker para coletar os logs. Quem controla esse socket controla o Docker da máquina, então o Alloy roda só na stack de observabilidade, com o socket somente para leitura e com todas as capacidades do Linux removidas, menos a necessária para gravar os próprios dados.
+- O consumo de recursos no dashboard é o do processo da API. Não há métricas por contêiner (como as do cAdvisor) nem do PostgreSQL.
+- O `/metrics` não exige autenticação. Ele fica acessível só em `127.0.0.1` e na rede interna do Compose, e não expõe dados de usuários.
+- Os alertas não enviam notificações: falta um Alertmanager com um canal (e-mail, chat).
+- Na primeira vez que o Alloy sobe, ele tenta enviar logs antigos dos contêineres, e o Loki recusa os que têm mais de 7 dias. Os avisos no log do Alloy são esperados.
 - Voltar a imagem não desfaz migrações do banco. Veja os cuidados em [docs/rollback.md](docs/rollback.md).
 
 ## Roteiro DevOps
@@ -488,4 +606,5 @@ bash scripts/github-setup.sh
 | A3 | Organização do repositório no GitHub | Concluída |
 | A3 | Sistema completo: login, cofre cifrado, categorias e histórico | Concluída |
 | A3 | Pipeline DevSecOps: SAST, segredos, dependências e contêiner | Concluída |
-| A3 | Observabilidade e demonstração | Pendente |
+| A3 | Observabilidade: métricas, logs, dashboard no Grafana e alertas | Concluída |
+| A3 | Documentação final e demonstração | Pendente |

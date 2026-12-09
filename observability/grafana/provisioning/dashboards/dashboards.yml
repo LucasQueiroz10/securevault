@@ -1,0 +1,11 @@
+# Carrega os dashboards versionados em observability/grafana/dashboards.
+apiVersion: 1
+
+providers:
+  - name: securevault
+    folder: SecureVault
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

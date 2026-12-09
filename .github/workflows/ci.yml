@@ -86,6 +86,14 @@ jobs:
       - name: Vault end-to-end test
         run: bash scripts/vault-e2e.sh
 
+      # A stack de observabilidade é configuração versionada como o resto: o CI
+      # prova que métricas e logs chegam ao Prometheus, ao Loki e ao Grafana.
+      - name: Start observability stack
+        run: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --wait --wait-timeout 180
+
+      - name: Observability check
+        run: bash scripts/observability-check.sh
+
       - name: Show logs on failure
         if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f docker-compose.observability.yml logs
