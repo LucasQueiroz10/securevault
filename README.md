@@ -15,7 +15,7 @@ Cofre de senhas com API e interface web. Cada credencial é cifrada com AES-256-
 - [Organização do trabalho](#organização-do-trabalho)
 - [Análise de riscos](#análise-de-riscos) e [post-mortem](#post-mortem-dependência-ausente-na-imagem)
 - [Limitações conhecidas](#limitações-conhecidas) e [roteiro DevOps](#roteiro-devops)
-- Documentos: [práticas de DevOps](devops.md), [contribuição](CONTRIBUTING.md), [segurança](SECURITY.md), [rollback](docs/rollback.md) e [roteiro da demonstração](docs/demo.md)
+- Documentos: [práticas de DevOps](devops.md), [contribuição](CONTRIBUTING.md), [segurança](SECURITY.md), [rollback](docs/rollback.md) e [como reproduzir o fluxo completo](docs/fluxo-completo.md)
 
 ## Arquitetura
 
@@ -165,7 +165,7 @@ scripts/github-setup.sh    Cria labels, milestones, issues e o Project board
 .github/workflows/cd.yml   Pipeline de entrega: publica, implanta e cria a release
 .github/workflows/rollback-drill.yml   Exercício de rollback, iniciado à mão
 docs/rollback.md           Procedimento de rollback e evidências da simulação
-docs/demo.md               Roteiro da apresentação e da demonstração ao vivo
+docs/fluxo-completo.md     Passo a passo para reproduzir o fluxo commit → pipeline → deploy → dashboard
 CHANGELOG.md               Mudanças de cada versão
 docker-compose.yml         Sobe a API, as migrações e o PostgreSQL
 docker-compose.observability.yml   Prometheus, Loki, Alloy e Grafana
@@ -176,7 +176,7 @@ scripts/rollback-drill.sh  Simula uma versão com defeito e o rollback
 scripts/smoke-test.sh      Verifica a API, a versão no ar e a gravação no banco
 scripts/vault-e2e.sh       Testa o fluxo completo do cofre e confere que o banco só guarda dados cifrados
 scripts/observability-check.sh   Confere que métricas e logs chegam ao Prometheus, ao Loki e ao Grafana
-scripts/demo-traffic.sh    Gera tráfego e uma tentativa de força bruta para a demonstração
+scripts/demo-traffic.sh    Gera tráfego e uma tentativa de força bruta para alimentar o dashboard
 devops.md                  Práticas de DevOps usadas no projeto
 backend/
   app/                     Código da API (rotas, serviços, repositórios, modelos)
@@ -777,4 +777,4 @@ Relatório no formato *blameless*: o foco está no processo que permitiu a falha
 | A3 | Pipeline DevSecOps: SAST, segredos, dependências e contêiner | Concluída |
 | A3 | Observabilidade: métricas, logs, dashboard no Grafana e alertas | Concluída |
 | A3 | Documentação: arquitetura, pipeline, riscos e post-mortem | Concluída |
-| A3 | Roteiro da apresentação ([docs/demo.md](docs/demo.md)) e release v1.0.0 | Concluída |
+| A3 | Guia do fluxo completo ([docs/fluxo-completo.md](docs/fluxo-completo.md)) e release v1.0.0 | Concluída |
