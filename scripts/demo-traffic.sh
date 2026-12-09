@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Gera tráfego realista na API para alimentar o dashboard do Grafana na
-# demonstração: logins (aceitos e recusados), uso do cofre, erros 404 e uma
-# rajada de senhas erradas que dispara o bloqueio de login.
+# Gera tráfego realista na API para alimentar o dashboard do Grafana: logins
+# (aceitos e recusados), uso do cofre, erros 404 e uma rajada de senhas erradas
+# que dispara o bloqueio de login.
 #
 # Uso: bash scripts/demo-traffic.sh [url-base] [rodadas]
 # Cria um usuário descartável. Não use contra um ambiente com dados reais.
@@ -23,7 +23,7 @@ call() {
 
 field() { "$python_bin" -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 
-echo "Usuário de demonstração: ${username}"
+echo "Usuário descartável: ${username}"
 call POST /auth/register "{\"username\":\"${username}\",\"password\":\"${password}\"}" > /dev/null
 token="$(call POST /auth/login "{\"username\":\"${username}\",\"password\":\"${password}\"}" | field "['access_token']")"
 

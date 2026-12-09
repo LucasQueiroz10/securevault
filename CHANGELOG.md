@@ -17,7 +17,7 @@ Primeira versão estável: o sistema está completo e a API passa a seguir o ver
 - Stack de observabilidade com Prometheus, Loki, Grafana Alloy e Grafana, com dashboard e alertas (#34).
 - Teste ponta a ponta do cofre no PostgreSQL e verificação da observabilidade no CI.
 - Modelos de issue e de PR, CONTRIBUTING, SECURITY, Dependabot e organização do repositório por script (#26).
-- Arquitetura, pipeline completo, análise de riscos e post-mortem no README (#35), e roteiro da demonstração (#36).
+- Arquitetura, pipeline completo, análise de riscos e post-mortem no README (#35), e guia para reproduzir o fluxo completo (#36).
 
 ### Alterado
 
