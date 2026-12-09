@@ -453,3 +453,29 @@ Uma telemetria quebrada só é percebida quando alguém precisa dela, geralmente
 Os alertas olham para o que o usuário sente (API fora do ar, erros, lentidão) e para um risco de segurança concreto (força bruta), e não para causas internas, como CPU alta. Uma CPU a 90% sem impacto no usuário não precisa acordar ninguém. Uma latência alta precisa, qualquer que seja a causa.
 
 **No projeto:** as quatro regras em [alerts.yml](observability/prometheus/alerts.yml).
+
+## Documentação e aprendizado com falhas
+
+### Documentação como parte da entrega
+
+A documentação fica no mesmo repositório do código e muda no mesmo pull request. Assim, ela não fica para trás: uma rota nova chega com a linha dela na tabela da API, e um workflow novo chega com a explicação no README. Diagramas em Mermaid são texto, então também passam por revisão e aparecem no histórico.
+
+**No projeto:** o [README](README.md), este documento, o [CHANGELOG](CHANGELOG.md) e os diagramas de arquitetura e do pipeline.
+
+### Análise de riscos
+
+Segurança absoluta não existe. O que existe é saber quais riscos foram reduzidos, como, e quais ficaram. A análise lista probabilidade, impacto, mitigação e risco restante, e termina com uma ordem de prioridade para os próximos passos. Deixar explícito o risco que ficou é o que permite decidir conscientemente aceitá-lo ou tratá-lo.
+
+**No projeto:** a seção [Análise de riscos](README.md#análise-de-riscos).
+
+### Post-mortem sem culpados (*blameless*)
+
+Depois de uma falha, a pergunta útil não é "quem errou", e sim "o que no processo permitiu o erro, e o que o pegou". Um post-mortem registra a linha do tempo, a causa raiz, o que funcionou e as ações. Quando as pessoas não temem ser culpadas, elas relatam as falhas, e o processo melhora.
+
+**No projeto:** o [post-mortem](README.md#post-mortem-dependência-ausente-na-imagem) da dependência ausente na imagem.
+
+### Changelog e releases
+
+Os commits contam como o código mudou. O changelog conta o que mudou para quem usa e opera o sistema, versão por versão, com links para as issues. Cada release no GitHub liga a versão à imagem publicada pelo digest.
+
+**No projeto:** o [CHANGELOG.md](CHANGELOG.md) e a aba Releases.
