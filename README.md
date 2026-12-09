@@ -1,6 +1,114 @@
 # SecureVault
 
-Cofre de senhas com API e interface web. Cada credencial é cifrada com AES-256-GCM, usando uma chave derivada da senha mestra do usuário. Foi desenvolvido como projeto de aprendizado prático de desenvolvimento de software e DevOps. Está prevista uma interface desktop para substituir a web.
+Cofre de senhas com API e interface web. Cada credencial é cifrada com AES-256-GCM, usando uma chave derivada da senha mestra do usuário. Foi desenvolvido como projeto de aprendizado prático de desenvolvimento de software e DevOps, na disciplina Integração DevOps do CEUB. Está prevista uma interface desktop para substituir a web.
+
+**Situação:** sistema completo, com pipeline de CI/CD, DevSecOps e observabilidade. A versão atual está em [Releases](https://github.com/LucasQueiroz10/securevault/releases), e as mudanças de cada versão estão no [CHANGELOG](CHANGELOG.md).
+
+## Sumário
+
+- [Arquitetura](#arquitetura) e [pipeline completo](#pipeline-completo)
+- [Como executar](#como-executar) e [configuração](#configuração)
+- [API](#api), [segurança do cofre](#segurança-do-cofre) e [interface web](#interface-web)
+- [Observabilidade](#observabilidade): métricas, logs, dashboard e alertas
+- Pipelines: [CI](#pipeline-de-ci), [DevSecOps](#pipeline-devsecops) e [CD](#pipeline-de-cd)
+- [Versionamento](#versionamento) e [rollback](#rollback)
+- [Organização do trabalho](#organização-do-trabalho)
+- [Análise de riscos](#análise-de-riscos) e [post-mortem](#post-mortem-dependência-ausente-na-imagem)
+- [Limitações conhecidas](#limitações-conhecidas) e [roteiro DevOps](#roteiro-devops)
+- Documentos: [práticas de DevOps](devops.md), [contribuição](CONTRIBUTING.md), [segurança](SECURITY.md), [rollback](docs/rollback.md) e [roteiro da demonstração](docs/demo.md)
+
+## Arquitetura
+
+```mermaid
+flowchart TB
+    subgraph Cliente
+        B[Navegador<br/>HTML, CSS e JavaScript]
+    end
+
+    subgraph Principal[Stack principal: docker-compose.yml]
+        API[API FastAPI<br/>Uvicorn, usuário sem privilégios]
+        M[migrate<br/>Alembic, roda e termina]
+        DB[(PostgreSQL 17<br/>volume db-data)]
+    end
+
+    subgraph Obs[Observabilidade: docker-compose.observability.yml]
+        P[Prometheus<br/>métricas e alertas]
+        A[Grafana Alloy<br/>coleta de logs]
+        L[Loki<br/>logs]
+        G[Grafana<br/>dashboard]
+    end
+
+    B -- "HTTP em 127.0.0.1:8000<br/>token Bearer" --> API
+    API -- SQLAlchemy --> DB
+    M -- migrações --> DB
+    P -- "GET /metrics" --> API
+    A -- "logs JSON dos contêineres" --> L
+    G --> P
+    G --> L
+```
+
+Dentro da API, cada requisição passa por camadas com responsabilidades separadas:
+
+| Camada | Pasta | Responsabilidade |
+|---|---|---|
+| Rotas | `backend/app/api/routes` | HTTP: validação da entrada, códigos de status e autenticação (`deps.py`) |
+| Serviços | `backend/app/services` | Regras de negócio: login, bloqueio, criptografia das credenciais e histórico |
+| Repositórios | `backend/app/repositories` | Consultas ao banco, sempre filtradas pelo dono dos dados |
+| Modelos | `backend/app/models` | Tabelas do banco (SQLAlchemy) |
+| Núcleo | `backend/app/core` | Configuração, criptografia, sessões e observabilidade |
+
+A interface web é servida pela própria API e só usa os endpoints públicos. Por isso, ela pode ser trocada por um cliente desktop sem mudar a API.
+
+## Pipeline completo
+
+Do commit ao dashboard:
+
+```mermaid
+flowchart LR
+    C[Commit em branch curta] --> PR[Pull request]
+
+    subgraph CI[CI: ci.yml]
+        T[test<br/>pytest] --> D[docker<br/>hadolint, imagem, migrações,<br/>smoke, e2e e observabilidade]
+    end
+
+    subgraph SEC[Security: security.yml]
+        S1[sast<br/>Bandit]
+        S2[codeql]
+        S3[secrets<br/>Gitleaks]
+        S4[dependencies<br/>pip-audit e Trivy]
+        S5[container<br/>Trivy]
+    end
+
+    PR --> CI
+    PR --> SEC
+    PR --> TT[conventional-title]
+    CI --> R{Ruleset da main:<br/>checks obrigatórios}
+    SEC --> R
+    TT --> R
+    R -- merge --> MAIN[main]
+    MAIN -- "tag vX.Y.Z" --> CD
+
+    subgraph CD[CD: cd.yml]
+        direction TB
+        C1[ci + security] --> PUB[publish<br/>imagem no GHCR]
+        PUB --> DEP[deploy<br/>homologação simulada]
+        DEP --> REL[release<br/>GitHub Release]
+    end
+
+    DEP --> DASH[Grafana:<br/>versão nova no dashboard]
+```
+
+| Etapa | Onde | O que garante |
+|---|---|---|
+| Commit e PR | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch curta, padrão de commits e issue ligada ao PR |
+| Testes | job `test` | 65 testes de API, criptografia, sessões, permissões e telemetria |
+| Build e integração | job `docker` | Imagem válida, migrações corretas, fluxo do cofre no PostgreSQL e telemetria chegando ao Grafana |
+| Segurança | [security.yml](.github/workflows/security.yml) | Código, segredos, dependências e imagem sem problemas graves corrigíveis |
+| Merge | ruleset da `main` | Nada entra sem PR e sem os sete checks obrigatórios |
+| Publicação | job `publish` | Imagem versionada no GHCR, só a partir da `main` |
+| Deploy | job `deploy` | A imagem publicada sobe, migra o banco e passa no smoke test |
+| Release | job `release` | Release no GitHub com o digest da imagem |
+| Operação | Grafana e Prometheus | Tráfego, erros, latência, recursos e alertas da versão em execução |
 
 ## Projeto individual
 
@@ -57,6 +165,8 @@ scripts/github-setup.sh    Cria labels, milestones, issues e o Project board
 .github/workflows/cd.yml   Pipeline de entrega: publica, implanta e cria a release
 .github/workflows/rollback-drill.yml   Exercício de rollback, iniciado à mão
 docs/rollback.md           Procedimento de rollback e evidências da simulação
+docs/demo.md               Roteiro da apresentação e da demonstração ao vivo
+CHANGELOG.md               Mudanças de cada versão
 docker-compose.yml         Sobe a API, as migrações e o PostgreSQL
 docker-compose.observability.yml   Prometheus, Loki, Alloy e Grafana
 observability/             Configuração da observabilidade (coleta, alertas e dashboard)
@@ -522,8 +632,8 @@ Para criar uma release a partir da `main` atualizada:
 
 ```powershell
 git fetch origin
-git tag -a v0.2.0 origin/main -m "Descreva a versão"
-git push origin v0.2.0
+git tag -a v1.0.0 origin/main -m "Descreva a versão"
+git push origin v1.0.0
 ```
 
 ## Rollback
@@ -568,6 +678,65 @@ gh auth refresh -s project
 bash scripts/github-setup.sh
 ```
 
+## Análise de riscos
+
+Probabilidade e impacto em três níveis (baixo, médio e alto), avaliados para o uso atual: uma pessoa, a API só em `127.0.0.1`.
+
+| # | Risco | Probabilidade | Impacto | Mitigação no projeto | Risco restante |
+|---|---|---|---|---|---|
+| R1 | Vazamento do banco ou de um backup | Média | Alto | Usuário, senha, endereço e notas cifrados com AES-256-GCM, com chave derivada da senha mestra que nunca é gravada. O teste e2e confere no `pg_dump` | Títulos e nomes de usuário ficam legíveis |
+| R2 | Descoberta da senha mestra por tentativa e erro | Média | Alto | Argon2id, bloqueio após 5 erros, mesma resposta para usuário inexistente, alerta `LoginBruteForce` | Bloqueio por usuário, sem limite por IP |
+| R3 | Um usuário acessar dados de outro | Baixa | Alto | Toda consulta filtrada pelo dono, `404` para dados alheios e testes de isolamento | Baixo |
+| R4 | Script injetado na página (XSS) roubar o token | Baixa | Alto | `Content-Security-Policy` sem scripts de terceiros e dados exibidos com `textContent` | Token no `sessionStorage`, legível por um script que consiga rodar |
+| R5 | Vulnerabilidade em dependência ou na imagem | Alta | Médio | pip-audit, Trivy, Dependabot e scan semanal, com bloqueio do que tem correção | Vulnerabilidades sem correção publicada |
+| R6 | Segredo enviado ao repositório | Média | Alto | `.gitignore`, `.dockerignore` como lista de permissão, GitHub Secrets e Gitleaks em todo o histórico | Baixo |
+| R7 | Versão com defeito em produção | Média | Médio | Testes, smoke test pós-deploy, imagens imutáveis por versão e rollback documentado e exercitado | Rollback manual, com a API fora do ar durante a troca |
+| R8 | Perda da senha mestra pelo usuário | Média | Alto | Aviso no cadastro | Os dados do usuário ficam irrecuperáveis, por desenho |
+| R9 | Perda de dados do banco | Baixa | Alto | Volume nomeado, preservado em deploys e rollbacks | **Não há backup automatizado** |
+| R10 | Comprometimento da máquina pelo socket do Docker | Baixa | Alto | Só o Alloy acessa o socket, somente leitura, sem capacidades além da necessária | Quem controla o Alloy controla o Docker |
+| R11 | Falha que ninguém percebe | Média | Médio | Métricas, logs, dashboard e quatro alertas, verificados no CI | Alertas sem notificação externa |
+| R12 | Ferramenta do pipeline comprometida (supply chain) | Baixa | Alto | Imagens das ferramentas e da base fixadas por digest, permissões mínimas nos workflows e CodeQL nos próprios workflows | Actions fixadas por versão, não por commit |
+
+Próximos passos, em ordem de prioridade: backup automatizado do banco (R9), HTTPS e limite de requisições por IP antes de qualquer exposição pública (R2 e R4), e notificação dos alertas (R11).
+
+## Post-mortem: dependência ausente na imagem
+
+Relatório no formato *blameless*: o foco está no processo que permitiu a falha, e não em quem a cometeu.
+
+**Resumo.** Durante o desenvolvimento do cofre (PR #13), a API passou em todos os testes locais, mas o contêiner gerado a partir da mesma versão do código não subia. O pacote `cryptography`, usado na criptografia das credenciais, tinha sido instalado no ambiente virtual local, mas não estava no `requirements.txt`. A falha foi encontrada antes do commit e não chegou à `main` nem a uma release.
+
+**Impacto.** Nenhum para usuários. Se tivesse chegado a uma release, o deploy teria falhado no healthcheck e no smoke test, e a versão anterior continuaria no ar.
+
+**Linha do tempo (07/12/2026).**
+
+| Momento | Evento |
+|---|---|
+| 1 | Código da criptografia escrito, e o `cryptography` instalado no `.venv` local |
+| 2 | 51 testes passam no pytest local |
+| 3 | A stack de teste do Docker Compose sobe, mas a API fica `unhealthy` |
+| 4 | O log do contêiner mostra `ModuleNotFoundError: No module named 'cryptography'` |
+| 5 | O pacote entra no `requirements.txt`, a imagem é gerada de novo, e o smoke test e o e2e passam |
+
+**Causa raiz.** O ambiente virtual local tinha pacotes instalados à mão, fora dos arquivos de dependências. Os testes rodavam nesse ambiente, que não era igual ao da imagem. É o problema clássico do "funciona na minha máquina".
+
+**O que funcionou.**
+
+- Testar contra a stack completa antes do commit, e não só com o pytest.
+- O healthcheck da imagem, que mostrou a falha em segundos.
+- Logs claros no contêiner, que levaram direto à causa.
+- Uma segunda rede de proteção: o job `test` do CI instala as dependências do zero a partir dos arquivos, e o job `docker` sobe a imagem real. Os dois teriam bloqueado o merge.
+
+**Ações.**
+
+| Ação | Situação |
+|---|---|
+| O job `docker` do CI sobe a imagem e roda o smoke test e o e2e antes de qualquer merge | Já existia, e foi ampliado com o e2e do cofre |
+| O CD repete o smoke test na imagem publicada antes de criar a release | Já existia |
+| Instalar dependências só pelos arquivos `requirements*.txt` e recriar o `.venv` ao trocar de branch | Prática adotada |
+| Atualizar dependências por PR (Dependabot), passando pelo mesmo CI | Em uso |
+
+**Ocorrência relacionada.** O PR #11 do Dependabot propôs trocar a imagem base para o Python 3.15. O job `docker` falhou e bloqueou o merge, e o PR foi fechado. Desde então, o Dependabot ignora trocas de versão do Python, que passam a ser uma decisão planejada.
+
 ## Limitações conhecidas
 
 - Os testes automatizados rodam em SQLite. No PostgreSQL, o pipeline verifica as migrações e o fluxo do smoke test, mas não toda a suíte.
@@ -607,4 +776,5 @@ bash scripts/github-setup.sh
 | A3 | Sistema completo: login, cofre cifrado, categorias e histórico | Concluída |
 | A3 | Pipeline DevSecOps: SAST, segredos, dependências e contêiner | Concluída |
 | A3 | Observabilidade: métricas, logs, dashboard no Grafana e alertas | Concluída |
-| A3 | Documentação final e demonstração | Pendente |
+| A3 | Documentação: arquitetura, pipeline, riscos e post-mortem | Concluída |
+| A3 | Roteiro da apresentação ([docs/demo.md](docs/demo.md)) e release v1.0.0 | Concluída |

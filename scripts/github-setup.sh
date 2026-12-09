@@ -183,7 +183,7 @@ issue "ci: análise estática de segurança (SAST) e de segredos" "A3" \
 
 - [ ] SAST no pipeline
 - [ ] Busca de segredos no histórico
-- [ ] Resultados em SARIF na aba Security"
+- [ ] Resultados em SARIF na aba Security" "PR #14"
 issue "ci: varredura de vulnerabilidades em dependências e contêineres" "A3" \
   "type: devops,role: quality,area: security,priority: high" \
   "Varredura das dependências Python, da imagem Docker e dos arquivos de infraestrutura.
@@ -191,21 +191,21 @@ issue "ci: varredura de vulnerabilidades em dependências e contêineres" "A3" \
 - [ ] Dependências
 - [ ] Imagem Docker
 - [ ] Dockerfile e Compose
-- [ ] Vulnerabilidades altas ou críticas bloqueiam o pipeline"
+- [ ] Vulnerabilidades altas ou críticas bloqueiam o pipeline" "PR #14"
 issue "feat: instrumentar a API com métricas e logs estruturados" "A3" \
   "type: feature,role: ops,area: observability,priority: high" \
   "Métricas no formato do Prometheus em /metrics e logs em JSON.
 
 - [ ] Latência, tráfego e erros por rota
 - [ ] Logs em JSON sem dados sensíveis
-- [ ] Testes"
+- [ ] Testes" "PR #15"
 issue "build: stack de observabilidade com Grafana" "A3" \
   "type: devops,role: ops,area: observability,priority: high" \
   "Prometheus, Loki e Grafana no Compose, com dashboard provisionado.
 
 - [ ] Painéis de latência, taxa de erros, tráfego e consumo de recursos
 - [ ] Painel de logs
-- [ ] Sobe com docker compose"
+- [ ] Sobe com docker compose" "PR #15"
 issue "docs: arquitetura, diagrama do pipeline e análise de riscos" "A3" \
   "type: docs,role: quality,priority: high" \
   "README com arquitetura, diagrama do pipeline, execução local e relatório de riscos e post-mortem."
@@ -238,6 +238,26 @@ pr_title 5 "ci: publish versioned images to GHCR"
 pr_title 6 "ci: deploy published image to simulated environment"
 pr_title 7 "docs: add rollback drill and documentation"
 pr_title 8 "feat: add web registration interface"
+
+# --- Checks obrigatórios na main ---------------------------------------------
+# O ruleset "main" exige PR e impede exclusão e push forçado. Aqui ficam os checks
+# que precisam passar antes do merge: CI, título do PR e segurança.
+say "Checks obrigatórios na main"
+required_checks="test docker conventional-title sast secrets dependencies container"
+ruleset_id="$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main") | .id')"
+gh api "repos/$repo/rulesets/$ruleset_id" \
+  | REQUIRED="$required_checks" "${PYTHON:-python}" -c '
+import json, os, sys
+ruleset = json.load(sys.stdin)
+# integration_id 15368: o app do GitHub Actions, que publica esses checks.
+checks = [{"context": name, "integration_id": 15368} for name in os.environ["REQUIRED"].split()]
+for rule in ruleset["rules"]:
+    if rule["type"] == "required_status_checks":
+        rule["parameters"]["required_status_checks"] = checks
+print(json.dumps({"rules": ruleset["rules"]}))
+' \
+  | gh api -X PUT "repos/$repo/rulesets/$ruleset_id" --input - \
+      --jq '"exigidos: " + ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | join(", "))'
 
 # --- Project board ------------------------------------------------------------
 say "Project board"
