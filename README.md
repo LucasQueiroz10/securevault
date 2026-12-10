@@ -126,7 +126,7 @@ Este projeto é desenvolvido por uma única pessoa, Lucas Queiroz Costa, com o c
 |---|---|---|
 | Interface web | HTML, CSS e JavaScript, sem framework, servidos pela API | Em uso |
 | Interface desktop | Python + PySide6 | Planejada, para substituir a interface web |
-| Backend | Python 3.12 + FastAPI + Uvicorn | Em desenvolvimento |
+| Backend | Python 3.12 + FastAPI + Uvicorn | Em uso |
 | Banco de dados | PostgreSQL 17 | Em uso no Docker Compose; o desenvolvimento sem Docker pode usar SQLite |
 | Acesso ao banco | SQLAlchemy + psycopg | Em uso |
 | Migrações | Alembic | Em uso |
